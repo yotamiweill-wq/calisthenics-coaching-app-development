@@ -2,6 +2,7 @@
 
 import { createHash, randomBytes } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
+import { prepareInviteEmail } from '@/lib/removed-trainees'
 import { requireCoach } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 
@@ -38,6 +39,16 @@ export async function createInvite(input: {
     .is('accepted_at', null)
   if ((count ?? 0) >= MAX_PENDING) {
     return { ok: false, error: 'יש יותר מדי הזמנות פתוחות. בטלו הזמנות שלא נוצלו ונסו שוב.' }
+  }
+
+  if (email) {
+    try {
+      if (email.endsWith('@accounts.invalid') || !(await prepareInviteEmail(email))) {
+        return { ok: false, error: 'לא ניתן ליצור חשבון חדש לכתובת הזו. אם המתאמן עדיין פעיל, אפשר לאפס את הסיסמה שלו.' }
+      }
+    } catch {
+      return { ok: false, error: 'לא הצלחנו להכין את כתובת המייל להזמנה. נסו שוב.' }
+    }
   }
 
   const token = randomBytes(32).toString('base64url')

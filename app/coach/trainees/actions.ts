@@ -1,5 +1,6 @@
 'use server'
 
+import { releaseRemovedEmail } from '@/lib/removed-trainees'
 import { headers } from 'next/headers'
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
@@ -101,7 +102,12 @@ export async function removeTrainee(traineeId: string): Promise<ActionResult> {
   revalidatePath('/coach')
   revalidatePath('/coach/chat')
   revalidatePath('/coach/invites')
-  return { ok: true, message: 'המתאמן הוסר. היסטוריית האימונים והסרטונים נשמרה.' }
+  try {
+    await releaseRemovedEmail(admin, traineeId)
+  } catch {
+    return { ok: true, message: 'המתאמן הוסר. שחרור המייל יבוצע בניסיון הבא ליצור הזמנה לכתובת הזו.' }
+  }
+  return { ok: true, message: 'המתאמן הוסר. אפשר להזמין אותו שוב באותו מייל. ההיסטוריה הישנה תימחק לאחר 14 יום.' }
 }
 
 export async function completeTraineePasswordReset(requestId: string, password: string): Promise<ActionResult> {
