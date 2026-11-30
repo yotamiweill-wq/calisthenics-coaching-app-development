@@ -81,7 +81,7 @@ export function TraineeActionsMenu({ traineeId, traineeName }: { traineeId: stri
           <AlertDialogHeader>
             <AlertDialogTitle>האם אתה בטוח שברצונך להסיר את המתאמן?</AlertDialogTitle>
             <AlertDialogDescription>
-              {traineeName} יוסר מרשימת המתאמנים ולא יוכל להתחבר. כל האימונים, הסרטונים והמשובים שלו נשמרים.
+              {traineeName} יוסר מרשימת המתאמנים ולא יוכל להתחבר. ניתן יהיה לשלוח הזמנה חדשה לאותו מייל ולפתוח חשבון ללא ההיסטוריה הישנה. ההיסטוריה של החשבון שהוסר, כולל הסרטונים וההודעות, תימחק לצמיתות בניקוי היומי הראשון לאחר 14 יום.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
