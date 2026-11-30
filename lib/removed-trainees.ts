@@ -53,20 +53,27 @@ async function emptyFolder(admin: Admin, bucket: string, prefix: string) {
 
 export async function purgeExpiredTrainees(admin: Admin) {
   const cutoff = new Date(Date.now() - 14 * 86_400_000).toISOString()
-  const {data, error} = await admin.from('profiles').select('id').eq('role', 'trainee')
-    .not('disabled_at', 'is', null).lte('removed_at', cutoff).order('removed_at').limit(50)
-  if (error) throw error
   let failed = false
-  for (const {id} of data) {
-    try {
-      for (const bucket of ['submissions', 'feedback', 'programs']) await emptyFolder(admin, bucket, id)
-      const invites = await admin.from('invites').delete().eq('user_id', id)
-      if (invites.error) throw invites.error
-      // The profile and dependent personal history cascade only after object deletion succeeds.
-      const result = await admin.auth.admin.deleteUser(id)
-      if (result.error) throw result.error
-    } catch {
-      failed = true
+  let lastId: string | undefined
+  for (;;) {
+    const page = admin.from('profiles').select('id').eq('role', 'trainee')
+      .not('disabled_at', 'is', null).lte('removed_at', cutoff).order('id').limit(50)
+    const {data, error} = await (lastId === undefined ? page : page.gt('id', lastId))
+    if (error) throw error
+    if (!data.length) break
+    // Advance by the last selected ID, even if its deletion fails.
+    lastId = data[data.length - 1].id
+    for (const {id} of data) {
+      try {
+        for (const bucket of ['submissions', 'feedback', 'programs']) await emptyFolder(admin, bucket, id)
+        const invites = await admin.from('invites').delete().eq('user_id', id)
+        if (invites.error) throw invites.error
+        // The profile and dependent personal history cascade only after object deletion succeeds.
+        const result = await admin.auth.admin.deleteUser(id)
+        if (result.error) throw result.error
+      } catch {
+        failed = true
+      }
     }
   }
   if (failed) throw new Error('Trainee retention cleanup incomplete')
