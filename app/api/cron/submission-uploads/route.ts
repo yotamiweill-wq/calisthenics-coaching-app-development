@@ -19,5 +19,11 @@ export async function GET(request: Request) {
     const result = await client.storage.from('submissions').remove(paths)
     if (result.error) return new Response(null, {status: 503})
   }
+  const feedback = await client.rpc('expired_feedback_uploads')
+  if (feedback.error) return new Response(null, {status: 503})
+  const abandoned = (feedback.data as {path: string}[]).map(row => row.path)
+  if (abandoned.length && (await client.storage.from('feedback').remove(abandoned)).error) {
+    return new Response(null, {status: 503})
+  }
   return new Response(null, {status: retention ? 204 : 503})
 }

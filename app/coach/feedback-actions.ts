@@ -4,6 +4,7 @@ import { requireCoach } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 
 type FeedbackInput = {
+  requestId: string
   ids: string[]
   kind: 'text' | 'image' | 'voice' | 'video'
   path: string | null
@@ -17,9 +18,9 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const extensions: Record<string, string> = {'image/jpeg':'jpg', 'image/png':'png', 'audio/webm':'webm', 'audio/mp4':'m4a', 'audio/ogg':'ogg', 'video/webm':'webm', 'video/mp4':'mp4'}
 
 export async function saveFeedback(input: FeedbackInput) {
-  const coach = await requireCoach()
+  await requireCoach()
   const invalid = {error: 'פרטי המשוב אינם תקינים.', rejected: true}
-  if (!input || !Array.isArray(input.ids) || !input.ids.length || input.ids.length > 100 ||
+  if (!input || typeof input.requestId !== 'string' || !uuid.test(input.requestId) || !Array.isArray(input.ids) || !input.ids.length || input.ids.length > 100 ||
     !input.ids.every(id => typeof id === 'string' && uuid.test(id)) ||
     !['text', 'voice', 'image', 'video'].includes(input.kind) ||
     (input.body !== null && (typeof input.body !== 'string' || input.body.length > 2000)) ||
@@ -50,10 +51,9 @@ export async function saveFeedback(input: FeedbackInput) {
     const size = Number(object?.size ?? object?.metadata?.size)
     if (storedType !== mime || !Number.isFinite(size) || size <= 0 || size > 50 * 1024 * 1024) return invalid
   }
-  const batch = ids.length > 1 ? crypto.randomUUID() : null
-  const insert = await client.from('feedback').insert(ids.map(submission_id => ({submission_id, coach_id: coach.id, kind, body, media_path: path, batch_id: batch})))
-  if (insert.error) return dbFailure(insert.error, insert.status >= 400 && insert.status < 500)
-  const status = await client.from('submissions').update({status:'reviewed', reviewed_at:new Date().toISOString()}).in('id', ids).eq('status','pending')
-  if (status.error) console.error('Feedback saved but review status was not updated', status.error)
+  const save = await client.rpc('save_coach_feedback', {
+    p_request: input.requestId, p_ids: ids, p_kind: kind, p_body: body, p_path: path,
+  })
+  if (save.error) return dbFailure(save.error, false)
   return {error: null, rejected: false}
 }

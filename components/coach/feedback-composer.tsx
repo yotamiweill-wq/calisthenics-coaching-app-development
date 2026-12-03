@@ -12,7 +12,8 @@ import {
   SendIcon,
   SquareIcon,
 } from 'lucide-react'
-import { sendFeedback } from '@/lib/send-feedback'
+import { CaptureAttempt } from '@/lib/capture-attempt'
+import { createFeedbackSender } from '@/lib/send-feedback'
 import { FEEDBACK_PRESETS } from '@/lib/calisthenics'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -51,7 +52,8 @@ interface ComposerProps {
 
 function VoiceRecorder({ onSubmit, busy }: { onSubmit: (blob: Blob, mime: string, duration: number) => void; busy: boolean }) {
   const recorderRef = useRef<MediaRecorder | null>(null)
-  const streamRef = useRef<MediaStream | null>(null)
+  const attemptRef = useRef<CaptureAttempt | null>(null)
+  const [starting, setStarting] = useState(false)
   const chunksRef = useRef<Blob[]>([])
   const [recording, setRecording] = useState(false)
   const [seconds, setSeconds] = useState(0)
@@ -71,7 +73,8 @@ function VoiceRecorder({ onSubmit, busy }: { onSubmit: (blob: Blob, mime: string
   useEffect(() => {
     return () => {
       recorderRef.current?.state === 'recording' && recorderRef.current.stop()
-      streamRef.current?.getTracks().forEach((track) => track.stop())
+      attemptRef.current?.cancel()
+      attemptRef.current = null
     }
   }, [])
 
@@ -87,13 +90,19 @@ function VoiceRecorder({ onSubmit, busy }: { onSubmit: (blob: Blob, mime: string
       toast.error('הדפדפן לא תומך בהקלטת שמע.')
       return
     }
+    if (attemptRef.current) return
+    const attempt = attemptRef.current = new CaptureAttempt()
+    setStarting(true)
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      streamRef.current = stream
+      const stream = attempt.own(await navigator.mediaDevices.getUserMedia({ audio: true }))
       const recorder = new MediaRecorder(stream, { mimeType: mime })
       chunksRef.current = []
       recorder.ondataavailable = (event) => event.data.size > 0 && chunksRef.current.push(event.data)
       recorder.onstop = () => {
+        if (attempt.cancelled) return
+        attempt.cancel()
+        attemptRef.current = null
+        setRecording(false)
         const type = mime.split(';')[0]
         const blob = new Blob(chunksRef.current, { type })
         setResult({ blob, url: URL.createObjectURL(blob), mime: type })
@@ -104,7 +113,12 @@ function VoiceRecorder({ onSubmit, busy }: { onSubmit: (blob: Blob, mime: string
       setResult(null)
       recorder.start()
       setRecording(true)
+      setStarting(false)
     } catch {
+      if (attempt.cancelled) return
+      attempt.cancel()
+      attemptRef.current = null
+      setStarting(false)
       toast.error('אין גישה למיקרופון. אשרו הרשאה בדפדפן ונסו שוב.')
     }
   }
@@ -151,6 +165,7 @@ function VoiceRecorder({ onSubmit, busy }: { onSubmit: (blob: Blob, mime: string
         size="icon-lg"
         variant={recording ? 'destructive' : 'default'}
         className="size-16 rounded-full"
+        disabled={starting}
         onClick={recording ? stop : start}
         aria-label={recording ? 'עצירת הקלטה' : 'התחלת הקלטה'}
       >
@@ -167,6 +182,7 @@ function VoiceRecorder({ onSubmit, busy }: { onSubmit: (blob: Blob, mime: string
 }
 
 export function FeedbackComposer({ submissionIds, traineeId, coachId, onSent }: ComposerProps) {
+  const [sendFeedback] = useState(createFeedbackSender)
   const imageInput = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState<Mode>('text')
   const [text, setText] = useState('')
@@ -247,7 +263,7 @@ export function FeedbackComposer({ submissionIds, traineeId, coachId, onSent }: 
   }
 
   return (
-    <section aria-label="כתיבת משוב" className="flex flex-col gap-3 rounded-xl border bg-card p-3">
+    <fieldset disabled={busy} aria-label="כתיבת משוב" className="flex flex-col gap-3 rounded-xl border bg-card p-3">
       <div role="tablist" aria-label="סוג משוב" className="grid grid-cols-4 gap-1 rounded-xl bg-secondary p-1">
         {MODES.map((item) => (
           <button
@@ -377,6 +393,6 @@ export function FeedbackComposer({ submissionIds, traineeId, coachId, onSent }: 
           )}
         </div>
       )}
-    </section>
+    </fieldset>
   )
 }

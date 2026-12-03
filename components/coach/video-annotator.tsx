@@ -257,7 +257,7 @@ export function VideoAnnotator({
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88))
       if (!blob) throw new Error('no blob')
       try { await onSendFrame(blob) } catch { return }
-      setStrokes([])
+      setStrokes(current => current.filter(stroke => !strokes.includes(stroke)))
     } catch {
       toast.error(
   useCors

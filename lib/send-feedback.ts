@@ -13,7 +13,30 @@ interface SendFeedbackInput {
   media?: { blob: Blob; extension: string; contentType: string; duration?: number }
 }
 
-export async function sendFeedback(input: SendFeedbackInput): Promise<string | null> {
+export function createFeedbackSender() {
+  let previous: { key: string; blob?: Blob; id: string } | undefined
+  let sending = false
+  return async (input: SendFeedbackInput): Promise<string | null> => {
+    if (sending) return 'שליחת המשוב כבר מתבצעת.'
+    sending = true
+    try {
+      const blob = input.media?.blob
+      // Frame captures are re-encoded on retry, so object identity alone is insufficient.
+      const fingerprint = input.kind === 'image' && blob && !(blob instanceof File)
+        ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))).join('.') : null
+      const key = JSON.stringify([input.coachId, input.traineeId, input.submissionIds, input.kind, input.body, fingerprint])
+      const retry = previous?.key === key && (fingerprint !== null || previous.blob === blob)
+      if (!retry) previous = { key, blob, id: crypto.randomUUID() }
+      const result = await sendFeedback(input, previous!.id, retry)
+      if (!result) previous = undefined
+      return result
+    } catch {
+      return 'לא ניתן להכין את המשוב. נסו שוב.'
+    } finally { sending = false }
+  }
+}
+
+async function sendFeedback(input: SendFeedbackInput, requestId: string, retry: boolean): Promise<string | null> {
   if (input.submissionIds.length === 0) return 'לא נבחרו סרטונים.'
 
   try {
@@ -23,12 +46,13 @@ export async function sendFeedback(input: SendFeedbackInput): Promise<string | n
     if (media && mime) {
       if (!media.blob.size) return 'קובץ המשוב ריק. בחרו קובץ או הקליטו מחדש.'
       if (media.blob.size > 50 * 1024 * 1024) return 'קובץ המשוב גדול מדי להעלאה.'
-      path = `${input.traineeId}/${input.submissionIds[0]}/${crypto.randomUUID()}.${media.extension}`
-      await uploadStorageMedia('feedback', media.blob.slice(0, media.blob.size, mime), path)
+      path = `${input.traineeId}/${input.submissionIds[0]}/${requestId}.${media.extension}`
+      const object = retry ? (await createClient().storage.from('feedback').info(path)).data : null
+      if (!object) await uploadStorageMedia('feedback', media.blob.slice(0, media.blob.size, mime), path)
+      else if (Number(object.size ?? object.metadata?.size) !== media.blob.size || (object.contentType ?? object.metadata?.mimetype) !== mime) throw new Error('הקובץ השמור אינו תואם למשוב.')
     }
-    const result = await saveFeedback({ids: input.submissionIds, kind: input.kind, path, mime, duration: media?.duration ?? null, body: input.body?.trim() || null})
+    const result = await saveFeedback({requestId, ids: input.submissionIds, kind: input.kind, path, mime, duration: media?.duration ?? null, body: input.body?.trim() || null})
     if (result.error) {
-      if (path && result.rejected) await createClient().storage.from('feedback').remove([path])
       throw new Error(result.error)
     }
     return null

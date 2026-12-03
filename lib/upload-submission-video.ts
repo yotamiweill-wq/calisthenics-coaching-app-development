@@ -30,9 +30,22 @@ export async function uploadStorageMedia(bucket: 'submissions' | 'feedback', fil
   const endpoint = new URL('/storage/v1/upload/resumable', process.env.NEXT_PUBLIC_SUPABASE_URL!)
   if (/^[a-z0-9]+\.supabase\.co$/.test(endpoint.hostname)) endpoint.hostname = endpoint.hostname.replace('.supabase.co', '.storage.supabase.co')
   await new Promise<void>((resolve, reject) => {
+    let refreshNext = false
+    let refreshed = false
     new Upload(file, {
       endpoint: endpoint.href,
-      headers: {authorization: `Bearer ${data.session.access_token}`, apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!},
+      headers: {apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!},
+      async onBeforeRequest(request) {
+        const session = refreshNext ? await client.auth.refreshSession() : await client.auth.getSession()
+        refreshNext = false
+        if (session.error || !session.data.session || session.data.session.user.id !== data.session.user.id) throw new Error('יש להתחבר מחדש כדי להעלות סרטון.')
+        request.setHeader('Authorization', `Bearer ${session.data.session.access_token}`)
+      },
+      onShouldRetry(error) {
+        const status = error.originalResponse?.getStatus() ?? 0
+        if (status === 401 && !refreshed) { refreshed = refreshNext = true; return true }
+        return status === 0 || status === 408 || status === 409 || status === 423 || status === 429 || status >= 500
+      },
       metadata: {bucketName: bucket, objectName: path, contentType: file.type, cacheControl: '3600'},
       chunkSize: CHUNK, retryDelays: [0, 1000, 3000, 5000], uploadDataDuringCreation: true,
       storeFingerprintForResuming: false,
