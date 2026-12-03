@@ -14,7 +14,7 @@ import {
 } from '@/lib/calisthenics'
 import type { WorkoutDay } from '@/lib/workout-days'
 import { signedUrl } from '@/lib/signed-url'
-import { sendFeedback, setReviewed } from '@/lib/send-feedback'
+import { createFeedbackSender, setReviewed } from '@/lib/send-feedback'
 import {
   Dialog,
   DialogContent,
@@ -45,6 +45,7 @@ function DayReview({
   traineeName: string
   coachId: string
 }) {
+  const [sendFeedback] = useState(createFeedbackSender)
   const router = useRouter()
   const [toggling, setToggling] = useState(false)
   const [activeIndex, setActiveIndex] = useState(0)

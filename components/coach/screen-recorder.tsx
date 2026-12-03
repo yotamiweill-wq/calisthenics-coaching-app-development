@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { CaptureAttempt } from '@/lib/capture-attempt'
 import {
   Loader2Icon,
   Maximize2Icon,
@@ -83,6 +84,7 @@ export interface ScreenRecording {
   contentType: string
   extension: string
   caption: string
+  duration: number
 }
 
 export function ScreenRecorder({
@@ -93,7 +95,7 @@ export function ScreenRecorder({
   busy: boolean
 }) {
   const recorderRef = useRef<MediaRecorder | null>(null)
-  const cleanupRef = useRef<() => void>(() => {})
+  const attemptRef = useRef<CaptureAttempt | null>(null)
   const chunksRef = useRef<Blob[]>([])
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const screenVideoRef = useRef<HTMLVideoElement | null>(null)
@@ -135,18 +137,26 @@ export function ScreenRecorder({
   }, [])
 
   const acquireCamera = useCallback(async () => {
+    const attempt = attemptRef.current
+    if (!attempt || attempt.cancelled) return false
     if (cameraStreamRef.current) return true
+    let stream: MediaStream | undefined
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = attempt.own(await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
         audio: false,
-      })
+      }))
+      if (cameraStreamRef.current) { stream.getTracks().forEach(t => t.stop()); return true }
+      cameraStreamRef.current = stream
       const video = createVideoElement(stream)
       await video.play()
-      cameraStreamRef.current = stream
+      if (attempt.cancelled || cameraStreamRef.current !== stream) return false
       cameraVideoRef.current = video
       return true
     } catch {
+      stream?.getTracks().forEach(t => t.stop())
+      if (cameraStreamRef.current === stream) cameraStreamRef.current = null
+      if (attempt.cancelled) return false
       toast.error('המצלמה לא זמינה. אשרו גישה למצלמה בדפדפן ונסו שוב.')
       return false
     }
@@ -168,19 +178,10 @@ export function ScreenRecorder({
   }
 
   useEffect(() => {
-    if (!recording) return
-    const timer = setInterval(() => setSeconds((value) => value + 1), 1000)
-    return () => clearInterval(timer)
-  }, [recording])
-
-  useEffect(() => {
-    if (recording && seconds >= MAX_SECONDS) stop()
-  }, [seconds, recording, stop])
-
-  useEffect(() => {
     return () => {
       if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
-      cleanupRef.current()
+      attemptRef.current?.cancel()
+      attemptRef.current = null
     }
   }, [])
 
@@ -198,20 +199,18 @@ export function ScreenRecorder({
       return
     }
 
+    if (attemptRef.current) return
+    const attempt = attemptRef.current = new CaptureAttempt()
+    attempt.releaseWith(releaseCamera)
     setStarting(true)
-    let display: MediaStream
     try {
-      display = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: FPS }, audio: true })
-    } catch {
-      setStarting(false)
-      toast.error('לא ניתן להתחיל הקלטת מסך. אשרו שיתוף מסך בדפדפן ונסו שוב.')
-      return
-    }
+    const display = attempt.own(await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: FPS }, audio: true }))
 
     let mic: MediaStream | null = null
     try {
-      mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+      mic = attempt.own(await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }))
     } catch {
+      if (attempt.cancelled) return
       toast.warning('המיקרופון לא זמין, ההקלטה תכלול רק את אודיו המסך.')
     }
 
@@ -219,9 +218,12 @@ export function ScreenRecorder({
 
     const screenVideo = createVideoElement(display)
     await screenVideo.play().catch(() => {})
+    if (attempt.cancelled) return
     screenVideoRef.current = screenVideo
+    attempt.releaseWith(() => { screenVideoRef.current = null })
 
     const audioContext = new AudioContext()
+    attempt.releaseWith(() => { void audioContext.close() })
     void audioContext.resume()
     const destination = audioContext.createMediaStreamDestination()
     let hasAudio = false
@@ -235,14 +237,7 @@ export function ScreenRecorder({
     canvas.width = FRAME_WIDTH
     canvas.height = FRAME_HEIGHT
     const ctx = canvas.getContext('2d')
-    if (!ctx) {
-      display.getTracks().forEach((track) => track.stop())
-      mic?.getTracks().forEach((track) => track.stop())
-      void audioContext.close()
-      setStarting(false)
-      toast.error('הדפדפן לא תומך בהקלטת מסך.')
-      return
-    }
+    if (!ctx) throw new Error('Canvas unavailable')
 
     const drawFrame = () => {
       ctx.fillStyle = '#000'
@@ -273,22 +268,20 @@ export function ScreenRecorder({
     }
 
     drawFrame()
-    const stopTicker = startTicker(drawFrame, Math.round(1000 / FPS))
+    const startedAt = performance.now()
+    attempt.releaseWith(startTicker(() => {
+      const elapsed = Math.floor((performance.now() - startedAt) / 1000)
+      setSeconds(elapsed)
+      if (elapsed >= MAX_SECONDS) stop()
+      else drawFrame()
+    }, Math.round(1000 / FPS)))
 
     const combined = new MediaStream([
       ...canvas.captureStream(FPS).getVideoTracks(),
       ...(hasAudio ? destination.stream.getAudioTracks() : []),
     ])
 
-    cleanupRef.current = () => {
-      stopTicker()
-      display.getTracks().forEach((track) => track.stop())
-      mic?.getTracks().forEach((track) => track.stop())
-      releaseCamera()
-      screenVideoRef.current = null
-      void audioContext.close()
-      cleanupRef.current = () => {}
-    }
+    attempt.own(combined)
 
     const recorder = new MediaRecorder(combined, {
       mimeType: mime,
@@ -296,18 +289,29 @@ export function ScreenRecorder({
       audioBitsPerSecond: AUDIO_BITS_PER_SECOND,
     })
     chunksRef.current = []
-    recorder.ondataavailable = (event) => event.data.size > 0 && chunksRef.current.push(event.data)
+    let bytes = 0
+    let exceeded = false
+    recorder.ondataavailable = ({data}) => {
+      if (attempt.cancelled || !data.size) return
+      bytes += data.size
+      if (bytes > MAX_BYTES) { exceeded = true; stop(); return }
+      chunksRef.current.push(data)
+      if (bytes + 2 * data.size >= MAX_BYTES) stop()
+    }
     recorder.onstop = () => {
+      if (attempt.cancelled) return
+      setSeconds(Math.floor((performance.now() - startedAt) / 1000))
       const type = mime.split(';')[0]
       const blob = new Blob(chunksRef.current, { type })
-      cleanupRef.current()
+      attemptRef.current?.cancel()
+      attemptRef.current = null
       setRecording(false)
-      if (blob.size === 0) {
+      if (!exceeded && blob.size === 0) {
         toast.error('ההקלטה ריקה. נסו שוב.')
         return
       }
-      if (blob.size > MAX_BYTES) {
-        toast.error('ההקלטה גדולה מדי (מעל 50 MB). הקליטו קטע קצר יותר.')
+      if (exceeded || blob.size > MAX_BYTES) {
+        toast.error('קובץ המשוב גדול מדי להעלאה.')
         return
       }
       setResult({ blob, url: URL.createObjectURL(blob), mime: type })
@@ -322,6 +326,13 @@ export function ScreenRecorder({
     recorder.start(1000)
     setStarting(false)
     setRecording(true)
+    } catch {
+      if (attempt.cancelled) return
+      attempt.cancel()
+      attemptRef.current = null
+      setStarting(false)
+      toast.error('לא ניתן להתחיל הקלטת מסך. אשרו שיתוף מסך בדפדפן ונסו שוב.')
+    }
   }
 
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -367,6 +378,7 @@ export function ScreenRecorder({
                 contentType: result.mime,
                 extension: result.mime.includes('mp4') ? 'mp4' : 'webm',
                 caption,
+                duration: seconds,
               })
             }
           >
