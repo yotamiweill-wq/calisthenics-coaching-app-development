@@ -54,6 +54,7 @@ export async function saveFeedback(input: FeedbackInput) {
   const save = await client.rpc('save_coach_feedback', {
     p_request: input.requestId, p_ids: ids, p_kind: kind, p_body: body, p_path: path,
   })
+  if (save.error?.code === 'PF001') return {error: 'פג תוקף ההעלאה. נסו שוב.', rejected: true, code: 'upload_expired' as const}
   if (save.error) return dbFailure(save.error, false)
   return {error: null, rejected: false}
 }

@@ -13,6 +13,8 @@ interface SendFeedbackInput {
   media?: { blob: Blob; extension: string; contentType: string; duration?: number }
 }
 
+const expiredUpload = Symbol('expired upload')
+
 export function createFeedbackSender() {
   let previous: { key: string; blob?: Blob; id: string } | undefined
   let sending = false
@@ -27,7 +29,15 @@ export function createFeedbackSender() {
       const key = JSON.stringify([input.coachId, input.traineeId, input.submissionIds, input.kind, input.body, fingerprint])
       const retry = previous?.key === key && (fingerprint !== null || previous.blob === blob)
       if (!retry) previous = { key, blob, id: crypto.randomUUID() }
-      const result = await sendFeedback(input, previous!.id, retry)
+      let result = await sendFeedback(input, previous!.id, retry)
+      if (result === expiredUpload) {
+        previous = { key, blob, id: crypto.randomUUID() }
+        result = await sendFeedback(input, previous.id, false)
+        if (result === expiredUpload) {
+          previous = undefined
+          return 'פג תוקף ההעלאה. נסו שוב.'
+        }
+      }
       if (!result) previous = undefined
       return result
     } catch {
@@ -36,7 +46,7 @@ export function createFeedbackSender() {
   }
 }
 
-async function sendFeedback(input: SendFeedbackInput, requestId: string, retry: boolean): Promise<string | null> {
+async function sendFeedback(input: SendFeedbackInput, requestId: string, retry: boolean): Promise<string | null | typeof expiredUpload> {
   if (input.submissionIds.length === 0) return 'לא נבחרו סרטונים.'
 
   try {
@@ -52,6 +62,7 @@ async function sendFeedback(input: SendFeedbackInput, requestId: string, retry: 
       else if (Number(object.size ?? object.metadata?.size) !== media.blob.size || (object.contentType ?? object.metadata?.mimetype) !== mime) throw new Error('הקובץ השמור אינו תואם למשוב.')
     }
     const result = await saveFeedback({requestId, ids: input.submissionIds, kind: input.kind, path, mime, duration: media?.duration ?? null, body: input.body?.trim() || null})
+    if ('code' in result && result.code === 'upload_expired') return expiredUpload
     if (result.error) {
       throw new Error(result.error)
     }
@@ -67,12 +78,6 @@ async function sendFeedback(input: SendFeedbackInput, requestId: string, retry: 
 }
 
 export async function setReviewed(submissionIds: string[], reviewed: boolean): Promise<string | null> {
-  const { error } = await createClient()
-    .from('submissions')
-    .update({
-      status: reviewed ? 'reviewed' : 'pending',
-      reviewed_at: reviewed ? new Date().toISOString() : null,
-    })
-    .in('id', submissionIds)
+  const { error } = await createClient().rpc('set_coach_reviewed', { p_ids: submissionIds, p_reviewed: reviewed })
   return error ? 'עדכון הסטטוס נכשל.' : null
 }
