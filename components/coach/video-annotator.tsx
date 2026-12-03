@@ -256,7 +256,7 @@ export function VideoAnnotator({
       drawStrokes(ctx, strokes, { x: 0, y: 0, w: width, h: height }, Math.max(4, width / 160))
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88))
       if (!blob) throw new Error('no blob')
-      await onSendFrame(blob)
+      try { await onSendFrame(blob) } catch { return }
       setStrokes([])
     } catch {
       toast.error(
@@ -465,7 +465,7 @@ export function VideoAnnotator({
           disabled={!videoUrl || sending}
         >
           {sending ? <Loader2Icon className="animate-spin" /> : <ImagePlusIcon />}
-          {strokes.length > 0 ? 'שליחת הפריים המסומן כמשוב' : 'שליחת הפריים הנוכחי כתמונה'}
+          {sending ? 'מעלה משוב... אנא המתינו' : strokes.length > 0 ? 'שליחת הפריים המסומן כמשוב' : 'שליחת הפריים הנוכחי כתמונה'}
         </Button>
       </div>
     </div>

@@ -49,7 +49,7 @@ interface ComposerProps {
   onSent: () => void
 }
 
-function VoiceRecorder({ onSubmit, busy }: { onSubmit: (blob: Blob, mime: string) => void; busy: boolean }) {
+function VoiceRecorder({ onSubmit, busy }: { onSubmit: (blob: Blob, mime: string, duration: number) => void; busy: boolean }) {
   const recorderRef = useRef<MediaRecorder | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const chunksRef = useRef<Blob[]>([])
@@ -134,7 +134,7 @@ function VoiceRecorder({ onSubmit, busy }: { onSubmit: (blob: Blob, mime: string
           <Button
             size="lg"
             className="h-11 flex-1 font-bold"
-            onClick={() => onSubmit(result.blob, result.mime)}
+            onClick={() => onSubmit(result.blob, result.mime, seconds)}
             disabled={busy}
           >
             {busy ? <Loader2Icon className="animate-spin" /> : <SendIcon />}
@@ -201,11 +201,11 @@ export function FeedbackComposer({ submissionIds, traineeId, coachId, onSent }: 
     if (await submit({ ...base, kind: 'text', body: text })) setText('')
   }
 
-  async function sendVoice(blob: Blob, mime: string) {
+  async function sendVoice(blob: Blob, mime: string, duration: number) {
     await submit({
       ...base,
       kind: 'voice',
-      media: { blob, contentType: mime, extension: extensionFor(mime) },
+      media: { blob, duration, contentType: mime, extension: extensionFor(mime) },
     })
   }
 
@@ -214,7 +214,7 @@ export function FeedbackComposer({ submissionIds, traineeId, coachId, onSent }: 
       ...base,
       kind: 'video',
       body: recording.caption,
-      media: { blob: recording.blob, contentType: recording.contentType, extension: recording.extension },
+      media: { duration: recording.duration, blob: recording.blob, contentType: recording.contentType, extension: recording.extension },
     })
   }
 
@@ -240,7 +240,7 @@ export function FeedbackComposer({ submissionIds, traineeId, coachId, onSent }: 
       return
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      toast.error('התמונה גדולה מדי. המקסימום הוא 10 MB.')
+      toast.error('קובץ המשוב גדול מדי להעלאה.')
       return
     }
     setImage({ file, url: URL.createObjectURL(file) })
@@ -254,6 +254,7 @@ export function FeedbackComposer({ submissionIds, traineeId, coachId, onSent }: 
             key={item.value}
             type="button"
             role="tab"
+            disabled={busy}
             aria-selected={mode === item.value}
             onClick={() => setMode(item.value)}
             className={cn(
@@ -267,6 +268,7 @@ export function FeedbackComposer({ submissionIds, traineeId, coachId, onSent }: 
         ))}
       </div>
 
+      <div role="status" dir="rtl" className="empty:hidden">{busy && (mode === 'text' ? 'שומר משוב…' : 'מעלה משוב... אנא המתינו')}</div>
       {mode === 'text' && (
         <form onSubmit={sendText} className="flex flex-col gap-3">
           <label htmlFor="feedback-text" className="sr-only">

@@ -83,6 +83,7 @@ export interface ScreenRecording {
   contentType: string
   extension: string
   caption: string
+  duration: number
 }
 
 export function ScreenRecorder({
@@ -307,7 +308,7 @@ export function ScreenRecorder({
         return
       }
       if (blob.size > MAX_BYTES) {
-        toast.error('ההקלטה גדולה מדי (מעל 50 MB). הקליטו קטע קצר יותר.')
+        toast.error('קובץ המשוב גדול מדי להעלאה.')
         return
       }
       setResult({ blob, url: URL.createObjectURL(blob), mime: type })
@@ -367,6 +368,7 @@ export function ScreenRecorder({
                 contentType: result.mime,
                 extension: result.mime.includes('mp4') ? 'mp4' : 'webm',
                 caption,
+                duration: seconds,
               })
             }
           >

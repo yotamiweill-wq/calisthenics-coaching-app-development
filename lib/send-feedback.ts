@@ -1,4 +1,6 @@
 import { createClient } from '@/lib/supabase/client'
+import { saveFeedback } from '@/app/coach/feedback-actions'
+import { uploadStorageMedia } from '@/lib/upload-submission-video'
 import type { FeedbackKind } from '@/lib/calisthenics'
 
 interface SendFeedbackInput {
@@ -8,49 +10,36 @@ interface SendFeedbackInput {
   coachId: string
   kind: FeedbackKind
   body?: string | null
-  media?: { blob: Blob; extension: string; contentType: string }
+  media?: { blob: Blob; extension: string; contentType: string; duration?: number }
 }
 
 export async function sendFeedback(input: SendFeedbackInput): Promise<string | null> {
   if (input.submissionIds.length === 0) return 'לא נבחרו סרטונים.'
 
-  const supabase = createClient()
-  const [primaryId] = input.submissionIds
-  const batchId = input.submissionIds.length > 1 ? crypto.randomUUID() : null
-  let mediaPath: string | null = null
-
-  if (input.media) {
-    mediaPath = `${input.traineeId}/${primaryId}/${crypto.randomUUID()}.${input.media.extension}`
-    const { error: uploadError } = await supabase.storage
-      .from('feedback')
-      .upload(mediaPath, input.media.blob, { contentType: input.media.contentType, upsert: false })
-    if (uploadError) return 'העלאת הקובץ נכשלה. נסו שוב.'
+  try {
+    const media = input.media
+    let path: string | null = null
+    const mime = media?.contentType.split(';')[0].trim().toLowerCase() ?? null
+    if (media && mime) {
+      if (!media.blob.size) return 'קובץ המשוב ריק. בחרו קובץ או הקליטו מחדש.'
+      if (media.blob.size > 50 * 1024 * 1024) return 'קובץ המשוב גדול מדי להעלאה.'
+      path = `${input.traineeId}/${input.submissionIds[0]}/${crypto.randomUUID()}.${media.extension}`
+      await uploadStorageMedia('feedback', media.blob.slice(0, media.blob.size, mime), path)
+    }
+    const result = await saveFeedback({ids: input.submissionIds, kind: input.kind, path, mime, duration: media?.duration ?? null, body: input.body?.trim() || null})
+    if (result.error) {
+      if (path && result.rejected) await createClient().storage.from('feedback').remove([path])
+      throw new Error(result.error)
+    }
+    return null
+  } catch (error) {
+    console.error('Feedback submission failed', error)
+    const e = error as {message?: string; status?: number; statusCode?: string; code?: string}
+    const message = e?.message || String(error)
+    if (Number(e?.statusCode ?? e?.status) === 413 || /EntityTooLarge|payload too large|maximum allowed size|file too large/i.test(`${message} ${e?.code}`)) return 'קובץ המשוב גדול מדי להעלאה.'
+    if (!navigator.onLine || e?.status === 0 || /failed to fetch|network(?:error| request failed| error)|load failed|failed to send request/i.test(message)) return 'אין חיבור לאינטרנט. בדקו את החיבור ונסו שוב.'
+    return `שמירת המשוב נכשלה: ${message}`
   }
-
-  const body = input.body?.trim() || null
-  const { error: insertError } = await supabase.from('feedback').insert(
-    input.submissionIds.map((submissionId) => ({
-      submission_id: submissionId,
-      coach_id: input.coachId,
-      kind: input.kind,
-      body,
-      media_path: mediaPath,
-      batch_id: batchId,
-    })),
-  )
-
-  if (insertError) {
-    if (mediaPath) await supabase.storage.from('feedback').remove([mediaPath])
-    return 'שמירת המשוב נכשלה. נסו שוב.'
-  }
-
-  await supabase
-    .from('submissions')
-    .update({ status: 'reviewed', reviewed_at: new Date().toISOString() })
-    .in('id', input.submissionIds)
-    .eq('status', 'pending')
-
-  return null
 }
 
 export async function setReviewed(submissionIds: string[], reviewed: boolean): Promise<string | null> {

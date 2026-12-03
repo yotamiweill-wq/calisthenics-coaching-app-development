@@ -13,9 +13,13 @@ export function submissionError(cause: unknown, stage: string) {
 }
 
 export async function uploadSubmissionVideo(file: File, path: string, progress: (percent: number) => void) {
+  return uploadStorageMedia('submissions', file, path, progress)
+}
+
+export async function uploadStorageMedia(bucket: 'submissions' | 'feedback', file: Blob, path: string, progress: (percent: number) => void = () => {}) {
   const client = createClient()
   if (file.size <= CHUNK) {
-    const { error } = await client.storage.from('submissions').upload(path, file, {contentType: file.type, upsert: false})
+    const { error } = await client.storage.from(bucket).upload(path, file, {contentType: file.type, upsert: false})
     if (error) throw error
     return
   }
@@ -29,7 +33,7 @@ export async function uploadSubmissionVideo(file: File, path: string, progress: 
     new Upload(file, {
       endpoint: endpoint.href,
       headers: {authorization: `Bearer ${data.session.access_token}`, apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!},
-      metadata: {bucketName: 'submissions', objectName: path, contentType: file.type, cacheControl: '3600'},
+      metadata: {bucketName: bucket, objectName: path, contentType: file.type, cacheControl: '3600'},
       chunkSize: CHUNK, retryDelays: [0, 1000, 3000, 5000], uploadDataDuringCreation: true,
       storeFingerprintForResuming: false,
       onProgress: (sent, total) => progress(Math.floor(100 * sent / total)),
