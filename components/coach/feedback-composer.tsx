@@ -50,7 +50,7 @@ interface ComposerProps {
   onSent: () => void
 }
 
-function VoiceRecorder({ onSubmit, busy }: { onSubmit: (blob: Blob, mime: string, duration: number) => void; busy: boolean }) {
+function VoiceRecorder({ onSubmit, onReset, busy }: { onReset: () => void; onSubmit: (blob: Blob, mime: string, duration: number) => void; busy: boolean }) {
   const recorderRef = useRef<MediaRecorder | null>(null)
   const attemptRef = useRef<CaptureAttempt | null>(null)
   const [starting, setStarting] = useState(false)
@@ -139,7 +139,7 @@ function VoiceRecorder({ onSubmit, busy }: { onSubmit: (blob: Blob, mime: string
             variant="secondary"
             size="lg"
             className="h-11 flex-1 font-bold"
-            onClick={() => setResult(null)}
+            onClick={() => { onReset(); setResult(null) }}
             disabled={busy}
           >
             <RotateCcwIcon />
@@ -259,6 +259,7 @@ export function FeedbackComposer({ submissionIds, traineeId, coachId, onSent }: 
       toast.error('קובץ המשוב גדול מדי להעלאה.')
       return
     }
+    sendFeedback.reset()
     setImage({ file, url: URL.createObjectURL(file) })
   }
 
@@ -272,7 +273,13 @@ export function FeedbackComposer({ submissionIds, traineeId, coachId, onSent }: 
             role="tab"
             disabled={busy}
             aria-selected={mode === item.value}
-            onClick={() => setMode(item.value)}
+            onClick={() => {
+              if (item.value === mode) return
+              sendFeedback.reset()
+              setImage(null)
+              setCaption('')
+              setMode(item.value)
+            }}
             className={cn(
               'flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg text-sm font-bold transition-all active:scale-95',
               mode === item.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
@@ -336,9 +343,9 @@ export function FeedbackComposer({ submissionIds, traineeId, coachId, onSent }: 
         </form>
       )}
 
-      {mode === 'voice' && <VoiceRecorder onSubmit={sendVoice} busy={busy} />}
+      {mode === 'voice' && <VoiceRecorder onSubmit={sendVoice} onReset={sendFeedback.reset} busy={busy} />}
 
-      {mode === 'screen' && <ScreenRecorder onSubmit={sendScreen} busy={busy} />}
+      {mode === 'screen' && <ScreenRecorder onSubmit={sendScreen} onReset={sendFeedback.reset} busy={busy} />}
 
       {mode === 'image' && (
         <div className="flex flex-col gap-3">

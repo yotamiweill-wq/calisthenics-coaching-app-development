@@ -44,7 +44,7 @@ export async function saveFeedback(input: FeedbackInput) {
     const prefix = `${trainee}/${ids[0]}/`
     const category = kind === 'voice' ? 'audio' : kind
     const ext = mime && extensions[mime]
-    if (!ext || !mime?.startsWith(`${category}/`) || !path?.startsWith(prefix) || !new RegExp(`^[0-9a-f-]{36}\\.${ext}$`, 'i').test(path.slice(prefix.length))) return invalid
+    if (!ext || !mime?.startsWith(`${category}/`) || path !== `${prefix}${input.requestId}.${ext}` || !path) return invalid
     const {data: object, error: storageError} = await client.storage.from('feedback').info(path)
     if (storageError) return dbFailure(storageError, true)
     const storedType = object?.contentType ?? object?.metadata?.mimetype
@@ -56,5 +56,5 @@ export async function saveFeedback(input: FeedbackInput) {
   })
   if (save.error?.code === 'PF001') return {error: 'פג תוקף ההעלאה. נסו שוב.', rejected: true, code: 'upload_expired' as const}
   if (save.error) return dbFailure(save.error, false)
-  return {error: null, rejected: false}
+  return {error: null, rejected: false, feedbackIds: save.data}
 }

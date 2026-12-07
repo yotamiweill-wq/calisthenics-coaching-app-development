@@ -18,7 +18,7 @@ const expiredUpload = Symbol('expired upload')
 export function createFeedbackSender() {
   let previous: { key: string; blob?: Blob; id: string } | undefined
   let sending = false
-  return async (input: SendFeedbackInput): Promise<string | null> => {
+  async function send(input: SendFeedbackInput): Promise<string | null> {
     if (sending) return 'שליחת המשוב כבר מתבצעת.'
     sending = true
     try {
@@ -38,12 +38,13 @@ export function createFeedbackSender() {
           return 'פג תוקף ההעלאה. נסו שוב.'
         }
       }
-      if (!result) previous = undefined
+      if (!result && !blob) previous = undefined
       return result
     } catch {
       return 'לא ניתן להכין את המשוב. נסו שוב.'
     } finally { sending = false }
   }
+  return Object.assign(send, { reset: () => { previous = undefined } })
 }
 
 async function sendFeedback(input: SendFeedbackInput, requestId: string, retry: boolean): Promise<string | null | typeof expiredUpload> {
