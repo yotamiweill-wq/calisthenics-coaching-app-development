@@ -89,8 +89,10 @@ export interface ScreenRecording {
 
 export function ScreenRecorder({
   onSubmit,
+  onReset,
   busy,
 }: {
+  onReset: () => void
   onSubmit: (recording: ScreenRecording) => void
   busy: boolean
 }) {
@@ -362,7 +364,7 @@ export function ScreenRecorder({
             variant="secondary"
             size="lg"
             className="h-11 flex-1 font-bold"
-            onClick={() => setResult(null)}
+            onClick={() => { onReset(); setResult(null) }}
             disabled={busy}
           >
             <RotateCcwIcon />

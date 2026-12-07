@@ -115,7 +115,11 @@ function DayReview({
                   type="button"
                   role="tab"
                   aria-selected={index === activeIndex}
-                  onClick={() => setActiveIndex(index)}
+                  onClick={() => {
+                    if (index === activeIndex) return
+                    sendFeedback.reset()
+                    setActiveIndex(index)
+                  }}
                   className={cn(
                     'flex shrink-0 cursor-pointer flex-col items-start rounded-xl border px-3 py-2 text-start text-sm transition-all active:scale-95',
                     index === activeIndex
@@ -144,7 +148,7 @@ function DayReview({
             </span>
           </div>
 
-          <VideoAnnotator videoUrl={videoUrl} error={!!videoError} onSendFrame={sendFrame} />
+          <VideoAnnotator key={active.id} videoUrl={videoUrl} error={!!videoError} onSendFrame={sendFrame} />
 
           {active.note && (
             <div className="rounded-xl bg-secondary p-3 text-sm">
@@ -158,6 +162,7 @@ function DayReview({
           <div className="flex flex-col gap-2">
             <h3 className="font-bold">משוב לכל האימון</h3>
             <FeedbackComposer
+              key={`${active.id}:${allIds.join(',')}`}
               submissionIds={allIds}
               traineeId={day.traineeId}
               coachId={coachId}
