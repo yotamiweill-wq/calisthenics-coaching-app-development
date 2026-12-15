@@ -59,6 +59,7 @@ export type FeedbackKind = 'text' | 'voice' | 'image' | 'video'
 
 export interface FeedbackItem {
   id: string
+  submission_id: string | null
   kind: FeedbackKind
   body: string | null
   media_path: string | null
@@ -77,6 +78,7 @@ export interface Submission {
   video_path: string
   created_at: string
   reviewed_at: string | null
+  workout_notes: Pick<FeedbackItem, 'id' | 'submission_id' | 'body' | 'created_at'>[]
   feedback: FeedbackItem[]
 }
 
