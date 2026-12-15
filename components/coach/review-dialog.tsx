@@ -27,6 +27,8 @@ import { Button } from '@/components/ui/button'
 import { VideoAnnotator } from '@/components/coach/video-annotator'
 import { FeedbackComposer } from '@/components/coach/feedback-composer'
 import { FeedbackThread } from '@/components/coach/feedback-thread'
+import { WorkoutNoteForm } from './workout-note-form'
+import { generalLabel, generalNotes, videoLabel } from '@/lib/feedback-targets'
 import { cn } from '@/lib/utils'
 
 const dayFormat = new Intl.DateTimeFormat('he-IL', {
@@ -51,6 +53,14 @@ function DayReview({
   const [activeIndex, setActiveIndex] = useState(0)
 
   const active = day.submissions[activeIndex] ?? day.submissions[0]
+  const [general, setGeneral] = useState(false)
+  const labels = Object.fromEntries(
+    day.submissions.map((s, i) => [s.id, videoLabel(day.submissions, i)]),
+  )
+  const items = [
+    ...day.submissions.flatMap((s) => s.feedback),
+    ...generalNotes(day.submissions),
+  ]
   const reviewed = day.status === 'reviewed'
   const allIds = day.submissions.map((s) => s.id)
 
@@ -93,11 +103,15 @@ function DayReview({
           <DialogTitle className="text-xl font-black">
             {traineeName} · אימון {dateLabel}
           </DialogTitle>
-          <Badge variant={reviewed ? 'default' : 'secondary'}>{reviewed ? 'נבדק' : 'ממתין לבדיקה'}</Badge>
+          <Badge variant={reviewed ? 'default' : 'secondary'}>
+            {reviewed ? 'נבדק' : 'ממתין לבדיקה'}
+          </Badge>
         </div>
         <DialogDescription>
-          {day.submissions.length === 1 ? 'סרטון אחד' : `${day.submissions.length} סרטונים`} באימון הזה. משוב אחד
-          נשלח עבור כל האימון.
+          {day.submissions.length === 1
+            ? 'סרטון אחד'
+            : `${day.submissions.length} סרטונים`}{' '}
+          באימון הזה. המשוב נשלח לסרטון הנבחר.
         </DialogDescription>
       </DialogHeader>
 
@@ -118,6 +132,7 @@ function DayReview({
                   onClick={() => {
                     if (index === activeIndex) return
                     sendFeedback.reset()
+                    setGeneral(false)
                     setActiveIndex(index)
                   }}
                   className={cn(
@@ -128,7 +143,7 @@ function DayReview({
                   )}
                 >
                   <span className="font-bold">
-                    {index + 1}. {exerciseLabel(s.exercise)}
+                    {videoLabel(day.submissions, index, true)}
                   </span>
                   <span className="text-xs opacity-80">{effortLabel(s)}</span>
                 </button>
@@ -139,20 +154,31 @@ function DayReview({
           <div className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
             <span className="font-bold text-foreground">
               {exerciseLabel(active.exercise)}
-              <span className="ms-2 text-xs font-medium text-muted-foreground" dir="ltr">
+              <span
+                className="ms-2 text-xs font-medium text-muted-foreground"
+                dir="ltr"
+              >
                 {exerciseEnglish(active.exercise)}
               </span>
             </span>
             <span>
-              {progressionLabel(active.progression)} · {effortLabel(active)} · {formatDateTime(active.created_at)}
+              {progressionLabel(active.progression)} · {effortLabel(active)} ·{' '}
+              {formatDateTime(active.created_at)}
             </span>
           </div>
 
-          <VideoAnnotator key={active.id} videoUrl={videoUrl} error={!!videoError} onSendFrame={sendFrame} />
+          <VideoAnnotator
+            key={active.id}
+            videoUrl={videoUrl}
+            error={!!videoError}
+            onSendFrame={sendFrame}
+          />
 
           {active.note && (
             <div className="rounded-xl bg-secondary p-3 text-sm">
-              <span className="mb-1 block text-xs font-semibold text-muted-foreground">הערת המתאמן</span>
+              <span className="mb-1 block text-xs font-semibold text-muted-foreground">
+                הערת המתאמן
+              </span>
               {active.note}
             </div>
           )}
@@ -160,20 +186,45 @@ function DayReview({
 
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
-            <h3 className="font-bold">משוב לכל האימון</h3>
-            <FeedbackComposer
-              key={`${active.id}:${allIds.join(',')}`}
-              submissionIds={allIds}
-              traineeId={day.traineeId}
-              coachId={coachId}
-              onSent={() => router.refresh()}
-            />
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={general}
+                onChange={(e) => setGeneral(e.target.checked)}
+              />
+              משוב כללי לכל האימון
+            </label>
+            <Badge aria-live="polite">
+              {general ? generalLabel : `משוב עבור: ${labels[active.id]}`}
+            </Badge>
+            {general ? (
+              <WorkoutNoteForm
+                anchor={allIds[0]}
+                onSent={() => {
+                  setGeneral(false)
+                  router.refresh()
+                }}
+              />
+            ) : (
+              <FeedbackComposer
+                key={active.id}
+                submissionIds={[active.id]}
+                traineeId={day.traineeId}
+                coachId={coachId}
+                onSent={() => router.refresh()}
+              />
+            )}
           </div>
 
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold">משוב שנשלח ({day.feedback.length})</h3>
-              <Button variant="ghost" size="sm" onClick={toggleReviewed} disabled={toggling}>
+              <h3 className="font-bold">משוב שנשלח ({items.length})</h3>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={toggleReviewed}
+                disabled={toggling}
+              >
                 {toggling ? (
                   <Loader2Icon className="animate-spin" />
                 ) : reviewed ? (
@@ -184,7 +235,7 @@ function DayReview({
                 {reviewed ? 'החזרה לתור' : 'סימון כנבדק'}
               </Button>
             </div>
-            <FeedbackThread items={day.feedback} />
+            <FeedbackThread items={items} labels={labels} />
           </div>
         </div>
       </div>
@@ -206,7 +257,14 @@ export function ReviewDialog({
   return (
     <Dialog open={!!day} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[94dvh] gap-4 overflow-y-auto sm:max-w-5xl">
-        {day && <DayReview key={day.key} day={day} traineeName={traineeName} coachId={coachId} />}
+        {day && (
+          <DayReview
+            key={day.key}
+            day={day}
+            traineeName={traineeName}
+            coachId={coachId}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )

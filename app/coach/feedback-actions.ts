@@ -17,6 +17,18 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 const extensions: Record<string, string> = {'image/jpeg':'jpg', 'image/png':'png', 'audio/webm':'webm', 'audio/mp4':'m4a', 'audio/ogg':'ogg', 'video/webm':'webm', 'video/mp4':'mp4'}
 
+export async function saveWorkoutNote(anchor: string, requestId: string, text: string) {
+  const coach = await requireCoach()
+  if (typeof anchor !== 'string' || !uuid.test(anchor) || typeof requestId !== 'string' || !uuid.test(requestId) || typeof text !== 'string' || !text.trim() || text.length > 2000) return false
+  const client = await createClient()
+  const body = text.trim()
+  const {error} = await client.from('workout_notes').insert({workout_anchor: anchor, request_id: requestId, body})
+  if (!error) return true
+  if (error.code !== '23505') return false
+  const {data} = await client.from('workout_notes').select('id').eq('coach_id', coach.id).eq('request_id', requestId).eq('workout_anchor', anchor).eq('body', body).maybeSingle()
+  return Boolean(data)
+}
+
 export async function saveFeedback(input: FeedbackInput) {
   await requireCoach()
   const invalid = {error: 'פרטי המשוב אינם תקינים.', rejected: true}

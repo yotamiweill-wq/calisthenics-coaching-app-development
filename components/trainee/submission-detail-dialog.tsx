@@ -1,26 +1,18 @@
 'use client'
 
-import { useEffect, useMemo, useRef } from 'react'
+import { useMemo, useState } from 'react'
 import useSWR from 'swr'
-import {
-  ImageIcon,
-  Loader2Icon,
-  MessageSquareTextIcon,
-  MicIcon,
-  MonitorIcon,
-  VideoIcon,
-} from 'lucide-react'
+import { CheckIcon, ClipboardListIcon, Loader2Icon } from 'lucide-react'
 import {
   effortLabel,
-  exerciseEnglish,
-  exerciseLabel,
-  formatDateTime,
   progressionLabel,
-  type FeedbackItem,
   type Submission,
 } from '@/lib/calisthenics'
+import { videoLabel, generalNotes } from '@/lib/feedback-targets'
+import { FeedbackThread } from '@/components/coach/feedback-thread'
 import { dateInIsrael } from '@/lib/progress'
 import { signedUrl } from '@/lib/signed-url'
+import { cn } from '@/lib/utils'
 import {
   Dialog,
   DialogContent,
@@ -37,217 +29,149 @@ const dayFormat = new Intl.DateTimeFormat('he-IL', {
   timeZone: 'Asia/Jerusalem',
 })
 
-const byCreatedAt = (a: { created_at: string }, b: { created_at: string }) =>
-  a.created_at.localeCompare(b.created_at)
-
-/** Feedback written once for the whole workout is stored per video with a shared batch_id; show it once. */
-function splitFeedback(session: Submission[]) {
-  const summary: FeedbackItem[] = []
-  const seenBatches = new Set<string>()
-  for (const item of session.flatMap((s) => s.feedback).sort(byCreatedAt)) {
-    if (!item.batch_id || seenBatches.has(item.batch_id)) continue
-    seenBatches.add(item.batch_id)
-    summary.push(item)
-  }
-  // The session recording leads, followed by any voice, image and written notes.
-  const rank = (item: FeedbackItem) => (item.kind === 'video' ? 0 : 1)
-  return summary.sort((a, b) => rank(a) - rank(b) || byCreatedAt(a, b))
-}
-
-function FeedbackMedia({ item }: { item: FeedbackItem }) {
-  const { data: url, isLoading } = useSWR(
-    item.media_path ? ['feedback', item.media_path] : null,
+function ExerciseVideo({ submission }: { submission: Submission }) {
+  const { data: url, error } = useSWR(
+    ['submissions', submission.video_path],
     signedUrl,
     { revalidateOnFocus: false },
   )
-
-  if (isLoading || !url) {
-    return (
-      <div className="flex h-12 items-center justify-center text-muted-foreground">
-        <Loader2Icon className="size-4 animate-spin" aria-label="טוען" />
-      </div>
-    )
-  }
-  if (item.kind === 'voice') {
-    return <audio controls preload="none" src={url} className="h-10 w-full" />
-  }
-  if (item.kind === 'video') {
-    return (
-      <video
-        controls
-        playsInline
-        preload="metadata"
-        src={url}
-        className="max-h-80 w-full rounded-lg bg-black object-contain"
-      />
-    )
-  }
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={url} alt="תמונת משוב מהמאמן" className="max-h-80 w-full rounded-lg object-contain" />
-  )
-}
-
-function FeedbackEntry({ item }: { item: FeedbackItem }) {
-  const Icon =
-    item.kind === 'voice'
-      ? MicIcon
-      : item.kind === 'image'
-        ? ImageIcon
-        : item.kind === 'video'
-          ? MonitorIcon
-          : MessageSquareTextIcon
-  return (
-    <li className="flex flex-col gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span className="flex items-center gap-1.5 font-semibold text-primary">
-          <Icon className="size-3.5" aria-hidden="true" />
-          המאמן
-        </span>
-        <time dateTime={item.created_at}>{formatDateTime(item.created_at)}</time>
-      </div>
-      {item.body && <p className="whitespace-pre-wrap text-sm leading-relaxed">{item.body}</p>}
-      {item.media_path && <FeedbackMedia item={item} />}
-    </li>
-  )
-}
-
-function ExerciseVideo({ submission }: { submission: Submission }) {
-  const { data: videoUrl, error } = useSWR(['submissions', submission.video_path], signedUrl, {
-    revalidateOnFocus: false,
-  })
-  return (
-    <div className="aspect-video overflow-hidden rounded-xl bg-muted">
-      {videoUrl ? (
+    <div className="flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-muted text-muted-foreground">
+      {url ? (
         <video
-          key={videoUrl}
-          src={videoUrl}
           controls
           playsInline
           preload="metadata"
-          className="size-full bg-black object-contain"
+          src={url}
+          className="size-full object-contain"
         />
+      ) : error ? (
+        'לא ניתן לטעון את הסרטון.'
       ) : (
-        <div className="flex size-full items-center justify-center text-sm text-muted-foreground">
-          {error ? 'לא ניתן לטעון את הסרטון.' : <Loader2Icon className="animate-spin" aria-label="טוען" />}
-        </div>
+        <Loader2Icon aria-label="טוען סרטון" className="animate-spin" />
       )}
     </div>
   )
 }
 
-function ExerciseSection({
-  submission,
-  index,
-  feedback,
-  focused,
-}: {
-  submission: Submission
-  index: number
-  feedback: FeedbackItem[]
-  focused: boolean
-}) {
-  const ref = useRef<HTMLElement>(null)
-
-  useEffect(() => {
-    if (focused) ref.current?.scrollIntoView({ block: 'start' })
-  }, [focused])
-
-  return (
-    <section
-      ref={ref}
-      aria-labelledby={`exercise-${submission.id}`}
-      className="flex scroll-mt-2 flex-col gap-3 rounded-2xl border bg-card p-3"
-    >
-      <div className="flex flex-col gap-0.5">
-        <h4 id={`exercise-${submission.id}`} className="text-lg font-black">
-          {index + 1}. {exerciseLabel(submission.exercise)}
-          <span className="ms-2 text-sm font-medium text-muted-foreground" dir="ltr">
-            {exerciseEnglish(submission.exercise)}
-          </span>
-        </h4>
-        <p className="text-sm text-muted-foreground">
-          {progressionLabel(submission.progression)} · {effortLabel(submission)}
-        </p>
-      </div>
-
-      <ExerciseVideo submission={submission} />
-
-      {submission.note && (
-        <div className="rounded-xl bg-secondary p-3 text-sm">
-          <span className="mb-1 block text-xs font-semibold text-muted-foreground">ההערה שלי</span>
-          {submission.note}
-        </div>
-      )}
-
-      {feedback.length > 0 ? (
-        <ul className="flex flex-col gap-2">
-          {feedback.map((item) => (
-            <FeedbackEntry key={item.id} item={item} />
-          ))}
-        </ul>
-      ) : (
-        <p className="rounded-xl border border-dashed p-3 text-center text-xs text-muted-foreground">
-          אין משוב ספציפי לתרגיל הזה.
-        </p>
-      )}
-    </section>
-  )
-}
-
 function WorkoutSession({
-  focusedId,
   session,
+  focusedId,
 }: {
-  focusedId: string
   session: Submission[]
+  focusedId: string
 }) {
-  const summary = useMemo(() => splitFeedback(session), [session])
+  const [selected, setSelected] = useState(focusedId)
+  const labels = Object.fromEntries(
+    session.map((s, i) => [s.id, videoLabel(session, i)]),
+  )
+  const notes = generalNotes(session)
   const reviewed = session.every((s) => s.status === 'reviewed')
-  const dateLabel = dayFormat.format(new Date(session[0].created_at))
-
+  function jump(id: string) {
+    setSelected(id)
+    const card = document.getElementById(`video-card-${id}`)
+    card?.focus({ preventScroll: true })
+    card?.scrollIntoView({
+      block: 'start',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'instant'
+        : 'smooth',
+    })
+  }
   return (
     <>
       <DialogHeader>
         <div className="flex flex-wrap items-center gap-2 pe-8">
-          <DialogTitle className="text-xl font-black">אימון {dateLabel}</DialogTitle>
-          <Badge variant={reviewed ? 'default' : 'secondary'}>{reviewed ? 'נבדק' : 'ממתין לבדיקה'}</Badge>
+          <DialogTitle className="text-xl font-black">
+            אימון {dayFormat.format(new Date(session[0].created_at))}
+          </DialogTitle>
+          <Badge variant={reviewed ? 'default' : 'secondary'}>
+            {reviewed ? 'נבדק' : 'ממתין לבדיקה'}
+          </Badge>
         </div>
         <DialogDescription>
-          {session.length === 1 ? 'תרגיל אחד' : `${session.length} תרגילים`} באימון הזה, עם כל המשוב מלמעלה למטה.
+          בחרו סרטון כדי לעבור אליו ולקרוא את המשוב שלו.
         </DialogDescription>
       </DialogHeader>
-
-      <section aria-labelledby="session-summary" className="flex flex-col gap-3">
-        <h3 id="session-summary" className="flex items-center gap-2 font-bold">
-          <VideoIcon className="size-4 text-primary" aria-hidden="true" />
-          סיכום האימון מהמאמן
-        </h3>
-        {summary.length === 0 ? (
-          <p className="rounded-xl border border-dashed p-4 text-center text-sm text-muted-foreground">
-            המאמן עוד לא שלח סיכום לאימון. נעדכן כאן ברגע שיהיה משוב.
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {summary.map((item) => (
-              <FeedbackEntry key={item.id} item={item} />
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <div className="flex flex-col gap-3">
-        <h3 className="font-bold">התרגילים באימון</h3>
-        {session.map((submission, index) => (
-          <ExerciseSection
-            key={submission.id}
-            submission={submission}
-            index={index}
-            focused={submission.id === focusedId && session.length > 1}
-            feedback={submission.feedback.filter((f) => !f.batch_id).sort(byCreatedAt)}
-          />
+      <nav
+        aria-label="מעבר לסרטוני האימון"
+        className="flex min-w-0 gap-2 overflow-x-auto py-1"
+      >
+        {session.map((s, i) => (
+          <button
+            type="button"
+            key={s.id}
+            aria-controls={`video-card-${s.id}`}
+            aria-current={selected === s.id ? 'true' : undefined}
+            onClick={() => jump(s.id)}
+            className={cn(
+              'flex shrink-0 items-center gap-1 rounded-full border px-3 py-2 text-sm font-semibold',
+              s.feedback.length
+                ? 'border-primary/40 bg-primary/10 text-primary'
+                : 'bg-secondary text-secondary-foreground',
+            )}
+          >
+            {videoLabel(session, i, true)}
+            {s.feedback.length > 0 && (
+              <>
+                <CheckIcon className="size-4" aria-hidden="true" />
+                <span className="sr-only">יש משוב</span>
+              </>
+            )}
+          </button>
         ))}
-      </div>
+      </nav>
+      {session.map((s) => (
+        <section
+          key={s.id}
+          id={`video-card-${s.id}`}
+          tabIndex={-1}
+          aria-labelledby={`title-${s.id}`}
+          className={cn(
+            'flex min-w-0 scroll-mt-3 flex-col gap-3 rounded-2xl border bg-card p-4',
+            selected === s.id && 'border-primary/60 ring-1 ring-primary/30',
+          )}
+        >
+          <header>
+            <h3 id={`title-${s.id}`} className="text-lg font-bold">
+              {labels[s.id]}
+            </h3>
+            <p className="text-sm text-muted-foreground">
+              {progressionLabel(s.progression)} · {effortLabel(s)}
+            </p>
+          </header>
+          <ExerciseVideo submission={s} />
+          <h4 className="text-sm font-semibold">משוב מהמאמן על סרטון זה</h4>
+          {s.feedback.length ? (
+            <FeedbackThread items={s.feedback} labels={labels} chronological />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              אין משוב ספציפי לתרגיל הזה.
+            </p>
+          )}
+          {s.note && (
+            <p className="rounded-lg bg-secondary p-3 text-sm">
+              <strong>ההערה שלי: </strong>
+              {s.note}
+            </p>
+          )}
+        </section>
+      ))}
+      {notes.length > 0 && (
+        <section
+          aria-labelledby="session-summary"
+          className="flex flex-col gap-3"
+        >
+          <h3
+            id="session-summary"
+            className="flex items-center gap-2 font-bold"
+          >
+            <ClipboardListIcon aria-hidden="true" className="size-4" />
+            סיכום האימון מהמאמן
+          </h3>
+          <FeedbackThread items={notes} labels={labels} chronological />
+        </section>
+      )}
     </>
   )
 }
@@ -261,17 +185,32 @@ export function SubmissionDetailDialog({
   allSubmissions: Submission[]
   onClose: () => void
 }) {
-  const session = useMemo(() => {
-    if (!submission) return []
-    const day = dateInIsrael(submission.created_at)
-    return allSubmissions.filter((s) => dateInIsrael(s.created_at) === day).sort(byCreatedAt)
-  }, [submission, allSubmissions])
-
+  const session = useMemo(
+    () =>
+      submission
+        ? allSubmissions
+            .filter(
+              (s) =>
+                dateInIsrael(s.created_at) ===
+                dateInIsrael(submission.created_at),
+            )
+            .sort(
+              (a, b) =>
+                a.created_at.localeCompare(b.created_at) ||
+                a.id.localeCompare(b.id),
+            )
+        : [],
+    [allSubmissions, submission],
+  )
   return (
     <Dialog open={!!submission} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[92dvh] gap-5 overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[92dvh] gap-4 overflow-y-auto sm:max-w-xl">
         {submission && session.length > 0 && (
-          <WorkoutSession key={dateInIsrael(submission.created_at)} focusedId={submission.id} session={session} />
+          <WorkoutSession
+            key={submission.id}
+            session={session}
+            focusedId={submission.id}
+          />
         )}
       </DialogContent>
     </Dialog>
