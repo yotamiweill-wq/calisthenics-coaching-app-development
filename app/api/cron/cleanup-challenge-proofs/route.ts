@@ -1,6 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { clearExpiredProofs } from "@/lib/challenge/cleanup";
-export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const hash = (s: string) => createHash("sha256").update(s).digest();
