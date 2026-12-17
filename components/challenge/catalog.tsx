@@ -1,3 +1,5 @@
+"use client";
+import { useState } from "react";
 import { ManageForm } from "./manage-form";
 import {
   field,
@@ -16,6 +18,9 @@ export function Catalog({
   schedule: Schedule[];
   today: string;
 }) {
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const visible = tasks.filter(t => `${t.title_he} ${categories[t.category]}`.includes(query.trim()));
   return (
     <>
       <section className={box}>
@@ -23,7 +28,7 @@ export function Catalog({
         {schedule.map((s) => (
           <details key={s.challenge_date} className="border-b py-3">
             <summary>
-              {dateLabel(s.challenge_date)} ·{" "}
+              {s.challenge_date === today ? "היום · " : ""}{dateLabel(s.challenge_date)} ·{" "}
               {tasks.find((t) => t.id === s.challenge_id)?.title_he}
             </summary>
             {s.challenge_date > today ? (
@@ -58,15 +63,16 @@ export function Catalog({
           <summary>הוספת משימה</summary>
           <Editor />
         </details>
-        {tasks.map((t) => (
-          <details key={t.id} className="border-t py-2">
-            <summary>
-              {t.title_he} · {categories[t.category]}
-              {!t.is_active ? " · לא פעילה" : ""}
-            </summary>
-            <Editor task={t} />
-          </details>
-        ))}
+        <label className="block pb-3">חיפוש לפי שם משימה או קטגוריה<input type="search" className={field} value={query} onChange={e => setQuery(e.target.value)} /></label>
+        {!visible.length && <p role="status">לא נמצאו משימות מתאימות.</p>}
+        <div className="max-h-[32rem] overflow-y-auto">{visible.map(t => (
+          <div key={t.id} className="border-t py-2">
+            <button type="button" className="w-full py-1 text-start font-semibold" aria-expanded={selected === t.id} onClick={() => setSelected(selected === t.id ? null : t.id)}>
+              {t.title_he} · {categories[t.category]}{!t.is_active ? " · לא פעילה" : ""}
+            </button>
+            {selected === t.id && <Editor task={t} />}
+          </div>
+        ))}</div>
       </section>
     </>
   );

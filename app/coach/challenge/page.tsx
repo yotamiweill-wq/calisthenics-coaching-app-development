@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { CoachOverview, type CoachPlayer } from "@/components/challenge/coach-overview";
 import { requireCoach } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { CoachHeader } from "@/components/coach/coach-header";
@@ -9,15 +9,8 @@ import {
   field,
   type Task,
   type Schedule,
-  type Player,
 } from "@/lib/challenge/model";
 export const metadata = { title: "ניהול אתגר | STATIC LAB" };
-type Person = Player & {
-  user_id: string;
-  name: string;
-  total: number;
-  monthly: number;
-};
 type Check = {
   id: string;
   user_id: string;
@@ -29,12 +22,6 @@ type Check = {
   verification_status: string;
   target_used: number | null;
   logged_value: number | null;
-};
-const flags: Record<string, string> = {
-  fast_completion: "דיווח סמוך לסיום הטיימר",
-  late_night_rush: "דיווח מהיר בסוף היום ברצף",
-  sudden_rep_jump: "עלייה ביחס לדיווחים קודמים",
-  consistent_max_cap: "חמישה דיווחים בתקרה",
 };
 const actions: Record<string, string> = {
   points_edit: "עדכון נקודות",
@@ -55,7 +42,7 @@ export default async function Page({
     db = await createClient(),
     { data, error } = await db.rpc("activation_coach_view");
   if (error) throw Error("לא ניתן לטעון את ניהול האתגר");
-  const people: Person[] = data.players ?? [],
+  const people: CoachPlayer[] = data.players ?? [],
     checks: Check[] = data.checks ?? [],
     tasks: Task[] = data.tasks ?? [],
     schedule: Schedule[] = data.schedule ?? [],
@@ -124,63 +111,7 @@ export default async function Page({
           </p>
           <h1 className="text-3xl font-black">ניהול אתגר</h1>
         </header>
-        <section className={box}>
-          <h2 className="text-xl font-bold">מעקב מתאמנים</h2>
-          {!people.length && <p>עדיין אין מתאמנים פעילים.</p>}
-          {people.map((p) => (
-            <details key={p.user_id} className="border-b py-3">
-              <summary>
-                <strong>{p.name}</strong> ·{" "}
-                {p.status === "active"
-                  ? "פעיל"
-                  : `בסבב חזרה ${p.recovery_streak}/4`}{" "}
-                · {p.hearts}/4 לבבות · {p.monthly} נק׳ החודש · {p.total} סה״כ ·
-                דיווח אחרון: {p.last_completed_date ?? "—"}
-              </summary>
-              <Link
-                className="text-primary underline"
-                href={`/coach/trainees/${p.user_id}`}
-              >
-                סרטוני האימון האחרונים
-              </Link>
-              {checks
-                .filter(
-                  (c) => c.user_id === p.user_id && c.anomaly_flags.length > 0,
-                )
-                .map((c) => (
-                  <p key={c.id} className="text-amber-400">
-                    {c.challenge_date} ·{" "}
-                    {c.anomaly_flags.map((f) => flags[f]).join(" · ")}
-                  </p>
-                ))}
-              <ManageForm op="points" id={p.user_id} label="שמירת שינוי" reason>
-                <label>
-                  פעולה
-                  <select name="op" className={field}>
-                    <option value="points">הוספה או הפחתה</option>
-                    <option value="total">קביעת סך נקודות</option>
-                    <option value="hearts">קביעת לבבות (0–4)</option>
-                  </select>
-                </label>
-                <label>
-                  ערך
-                  <input
-                    name="value"
-                    required
-                    type="number"
-                    className={field}
-                  />
-                </label>
-              </ManageForm>
-              <ManageForm
-                op="reinstate"
-                id={p.user_id}
-                label="החזר למשחק ידנית"
-                reason
-              />
-            </details>
-          ))}
-        </section>
+        <CoachOverview people={people} checks={checks} />
         <section className={box}>
           <h2 className="text-xl font-bold">סרטונים לאימות · {queue.length}</h2>
           {!queue.length && <p>אין סרטונים הממתינים לבדיקה.</p>}
@@ -226,7 +157,7 @@ export default async function Page({
             </article>
           ))}
         </section>
-        <details className={box}>
+        <details className={box} open={filter.date ? true : undefined}>
           <summary className="font-bold">תיקון דיווחים</summary>
           <form className="flex flex-wrap gap-2 py-4">
             <label>
@@ -251,6 +182,7 @@ export default async function Page({
             </label>
             <button>חיפוש דיווח</button>
           </form>
+          {!logs.some(c => c.target_used != null) && <p>לא נמצאו דיווחי חזרות או זמן לעריכה.</p>}
           {logs
             .filter((c) => c.target_used != null)
             .map((c) => (
