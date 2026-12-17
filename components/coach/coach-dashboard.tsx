@@ -15,7 +15,9 @@ export function CoachDashboard({
   coachId,
   trainees,
   submissions,
+  initialTrainee,
 }: {
+  initialTrainee?: string
   coachId: string
   trainees: Profile[]
   submissions: CoachSubmission[]
@@ -23,8 +25,8 @@ export function CoachDashboard({
   const [tab, setTab] = useState<Tab>('queue')
   // The tab highlight updates immediately; the heavy list renders at lower priority so clicks never block.
   const visibleTab = useDeferredValue(tab)
-  const [filter, setFilter] = useState<QueueFilter>('pending')
-  const [traineeFilter, setTraineeFilter] = useState<string | null>(null)
+  const [filter, setFilter] = useState<QueueFilter>(initialTrainee ? 'all' : 'pending')
+  const [traineeFilter, setTraineeFilter] = useState<string | null>(initialTrainee ?? null)
   const [openId, setOpenId] = useState<string | null>(null)
 
   const names = useMemo(() => new Map(trainees.map((t) => [t.id, t.full_name || t.email])), [trainees])

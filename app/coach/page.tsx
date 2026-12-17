@@ -6,7 +6,8 @@ import { CoachDashboard } from '@/components/coach/coach-dashboard'
 
 export const metadata = { title: 'אזור המאמן | STATIC LAB' }
 
-export default async function CoachPage() {
+export default async function CoachPage({ searchParams }: { searchParams: Promise<{ trainee?: string }> }) {
+  const { trainee } = await searchParams
   const profile = await requireCoach()
   const supabase = await createClient()
 
@@ -38,7 +39,7 @@ export default async function CoachPage() {
           <h1 className="text-3xl font-black tracking-tight text-balance">שלום {firstName}</h1>
           <p className="text-muted-foreground">בדקו סרטונים, סמנו על הפריים ושלחו משוב אישי.</p>
         </div>
-        <CoachDashboard coachId={profile.id} trainees={trainees} submissions={submissions} />
+        <CoachDashboard key={trainee} initialTrainee={trainees.find(t => t.id === trainee)?.id} coachId={profile.id} trainees={trainees} submissions={submissions} />
       </main>
     </div>
   )
