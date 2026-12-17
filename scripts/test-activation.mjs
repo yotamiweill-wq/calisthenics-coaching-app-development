@@ -15,5 +15,15 @@ try {
  await exec('update user_challenge_state set last_completed_date=activation_private.today()-1,recovery_streak=3;select activation_private.credit(auth.uid(),activation_private.today());select activation_private.credit(auth.uid(),activation_private.today())');assert.equal((await state()).hearts,2)
  await uid(coach);await exec('select activation_coach_view()');await exec(`select activation_manage('points','${player}','{"value":4}','test');select activation_manage('hearts','${player}','{"value":3}',null);select activation_manage('reps',(select id from daily_challenge_completions),'{"value":3}',null)`);assert.equal((await one('select raw_calculated_points n from daily_challenge_completions')).n,4);assert.equal((await one('select count(*)::int n from challenge_audit_log')).n,3)
  await uid(player);await exec("update daily_challenge_completions set verification_status='pending_proof',was_in_recovery=false;select activation_reserve('mp4');");await assert.rejects(exec('select activation_attach()'));await exec(`insert into storage.objects select proof_media_path,'challenge-proofs',user_id::text,'{"mimetype":"video/mp4","size":2000}'::jsonb from daily_challenge_completions;select activation_attach()`);await uid(coach);await exec("select activation_manage('approve',(select id from daily_challenge_completions),'{}',null)");assert.equal((await one('select activation_read_proof(proof_media_path) ok from daily_challenge_completions')).ok,false);assert.equal((await one('select verification_status from daily_challenge_completions')).verification_status,'verified')
+ const original = await one('select to_jsonb(c) as row from daily_challenge_completions c');
+ await exec(fs.readFileSync('scripts/011_strict_activation_pool.sql','utf8'));
+ assert.deepEqual(await one('select to_jsonb(c) as row from daily_challenge_completions c'), original);
+ assert.deepEqual((await db.query('select category,count(*)::int as n from daily_challenges where is_active group by category order by category')).rows.map(r=>[r.category,r.n]),[['core',12],['dips',7],['prep',5],['pull',15],['push',13]]);
+ await exec('select activation_private.assign(activation_private.today()+53)');
+ const rotation=(await db.query('select c.title_he,c.category,c.is_active from daily_challenge_schedule s join daily_challenges c on c.id=s.challenge_id where challenge_date>activation_private.today() order by challenge_date')).rows;
+ assert.equal(rotation.length,104);assert(rotation.every((r,i)=>r.is_active && (!i || r.category!==rotation[i-1].category)));
+ for(const start of [0,52])assert.equal(new Set(rotation.slice(start,start+52).map(r=>r.title_he)).size,52);
+ await assert.rejects(exec("update daily_challenges set is_active=true where not is_active"));
+ console.table(rotation.slice(0,7));
  console.log('PASS: catalog, timer gate, score scaling and cap, duplicate submission, recovery reset and reinstatement, coach permissions, edits and audit, proof attachment, approval and expiry.')
 } catch(e){console.error(e.message,e.where);process.exitCode=1} finally {await db.close()}

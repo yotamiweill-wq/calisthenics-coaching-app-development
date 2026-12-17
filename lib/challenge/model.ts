@@ -1,4 +1,10 @@
 export const categories = {
+  push: "דחיפה",
+  pull: "משיכה",
+  dips: "מקבילים",
+  core: "ליבה",
+  prep: "בסיס סטטי",
+  // A day with a completion retains its historical category at cutover.
   basic: "בסיס",
   activation: "אקטיביישן",
   stretch: "מתיחה",
