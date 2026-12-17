@@ -2,7 +2,7 @@ import { updateSession } from '@/lib/supabase/proxy'
 import { type NextRequest } from 'next/server'
 
 export async function proxy(request: NextRequest) {
-  if (request.nextUrl.pathname === '/api/cron/submission-uploads') return
+  if (['/api/cron/submission-uploads', '/api/cron/cleanup-challenge-proofs'].includes(request.nextUrl.pathname)) return
   return await updateSession(request)
 }
 

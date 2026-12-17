@@ -7,6 +7,7 @@ import { NotificationBell } from '@/components/notifications/notification-bell'
 
 const NAV: NavItem[] = [
   { href: '/dashboard', label: 'הדשבורד שלי', exact: true },
+  { href: '/dashboard/challenge', label: 'אתגר יומי' },
   { href: '/dashboard/program', label: 'התוכנית שלי' },
   { href: '/dashboard/tutorials', label: 'הדרכות' },
   { href: '/dashboard/announcements', label: 'עדכונים' },
