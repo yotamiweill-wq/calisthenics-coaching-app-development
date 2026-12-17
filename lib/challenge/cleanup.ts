@@ -3,13 +3,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function clearExpiredProofs(completionId?: string) {
   const db = createAdminClient();
-  const deadline = Date.now() + 45_000;
-  do {
+  const expiredBy = new Date().toISOString();
+  while (true) {
     let query = db
       .from("daily_challenge_completions")
       .select("id,user_id,challenge_date,proof_media_path,verification_status")
       .not("proof_media_path", "is", null)
-      .lte("proof_expires_at", new Date().toISOString())
+      .lte("proof_expires_at", expiredBy)
       .order("proof_expires_at")
       .limit(100);
     if (completionId) query = query.eq("id", completionId);
@@ -48,7 +48,5 @@ export async function clearExpiredProofs(completionId?: string) {
         .eq("verification_status", status);
       if (update.error) throw update.error;
     }
-    if (data.length < 100) return true;
-  } while (Date.now() < deadline);
-  return false;
+  }
 }
