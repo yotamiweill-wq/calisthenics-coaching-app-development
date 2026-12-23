@@ -285,7 +285,7 @@ export function UploadDialog({
             </div>
 
             {error && (
-              <p role="alert" className="text-sm text-destructive">
+              <p role="alert" className="min-w-0 wrap-anywhere text-sm text-destructive">
                 {error}
               </p>
             )}
