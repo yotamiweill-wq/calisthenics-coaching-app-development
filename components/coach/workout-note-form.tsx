@@ -2,14 +2,15 @@
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { saveWorkoutNote } from '@/app/coach/feedback-actions'
+import { setReviewed } from '@/lib/send-feedback'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
 
 export function WorkoutNoteForm({
-  anchor,
+  submissionIds,
   onSent,
 }: {
-  anchor: string
+  submissionIds: string[]
   onSent: () => void
 }) {
   const [body, setBody] = useState('')
@@ -24,9 +25,14 @@ export function WorkoutNoteForm({
         setBusy(true)
         request.current ||= crypto.randomUUID()
         try {
-          if (!(await saveWorkoutNote(anchor, request.current, body)))
+          if (!(await saveWorkoutNote(submissionIds[0], request.current, body)))
             throw new Error()
-          toast.success('הסיכום נשלח למתאמן.')
+          const failure = await setReviewed(submissionIds, true).catch(() => 'failed')
+          if (failure) {
+            toast.error('הסיכום נשלח, אבל הסטטוס לא עודכן. לחצו על ״סימון כנבדק״ בלי לשלוח שוב.')
+          } else {
+            toast.success('הסיכום נשלח וכל האימון סומן כנבדק.')
+          }
           request.current = ''
           setBody('')
           onSent()
@@ -49,7 +55,7 @@ export function WorkoutNoteForm({
         }}
       />
       <Button disabled={busy || !body.trim()} type="submit">
-        {busy ? 'שולח…' : 'שליחת סיכום'}
+        {busy ? 'שולח…' : 'שליחת סיכום וסימון האימון כנבדק'}
       </Button>
     </form>
   )

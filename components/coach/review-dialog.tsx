@@ -199,7 +199,7 @@ function DayReview({
             </Badge>
             {general ? (
               <WorkoutNoteForm
-                anchor={allIds[0]}
+                submissionIds={allIds}
                 onSent={() => {
                   setGeneral(false)
                   router.refresh()
